@@ -12,5 +12,5 @@ public static class AzureBlobFileSystem
     /// <param name="containerName">The name of an existing blob container.</param>
     /// <returns>An Azure Blob Storage file system contains the procedures that are used to perform file and directory operations.</returns>
     public static FileSystem Create(string connectionString, string containerName) =>
-        new(new AzureBlobFileSystemOperations(connectionString, containerName), FileSystemFlags.IsDirectoryAsPrefix);
+        new(new AzureBlobFileSystemOperations(connectionString, containerName));
 }

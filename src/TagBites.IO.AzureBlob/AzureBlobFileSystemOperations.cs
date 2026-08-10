@@ -6,7 +6,7 @@ using TagBites.IO.Operations;
 
 namespace TagBites.IO.AzureBlob;
 
-internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, IFileSystemMetadataSupport
+internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, IFileSystemFeatureSupport
 {
     // Azure Blob Storage silently drops a trailing "/" from a blob name on upload, so a blob keyed by the directory's own prefix would be indistinguishable from a real file - a dedicated marker name inside the prefix survives as-is.
     private const string DirectoryMarkerName = ".tagbites-directory";
@@ -19,9 +19,7 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
     public string Kind => "azureblob";
     public string Name => _containerClient.Name;
 
-    bool IFileSystemMetadataSupport.SupportsIsHiddenMetadata => false;
-    bool IFileSystemMetadataSupport.SupportsIsReadOnlyMetadata => false;
-    bool IFileSystemMetadataSupport.SupportsLastWriteTimeMetadata => false;
+    FileSystemOperationsFeatures IFileSystemFeatureSupport.Features => FileSystemOperationsFeatures.ConcurrentWriteOperations;
 
     public AzureBlobFileSystemOperations(string connectionString, string containerName)
     {
