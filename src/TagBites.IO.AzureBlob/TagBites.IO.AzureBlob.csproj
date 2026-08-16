@@ -16,6 +16,7 @@
     <Description>Azure Blob Storage file system support for TagBites.IO. Browse, read and write an Azure Storage container through the same FileSystem API used for local disk and other storages.</Description>
     <PackageTags>file;files;filesystem;storage;sync;azure;blob;azure-storage</PackageTags>
     <PackageProjectUrl>https://www.tagbites.com/io</PackageProjectUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
   </PropertyGroup>
 
   <!-- References -->
