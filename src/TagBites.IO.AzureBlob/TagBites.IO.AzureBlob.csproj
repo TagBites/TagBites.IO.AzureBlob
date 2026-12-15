@@ -22,7 +22,7 @@
   <!-- References -->
   <ItemGroup>
     <ProjectReference Include="$(SolutionDir)\src\TagBites.IO\TagBites.IO.csproj" Condition="$(SolutionName.EndsWith('-dev'))" />
-    <PackageReference Include="TagBites.IO" Version="2.0.0" Condition="!$(SolutionName.EndsWith('-dev'))" />
+    <PackageReference Include="TagBites.IO" Version="2.1.0" Condition="!$(SolutionName.EndsWith('-dev'))" />
     <PackageReference Include="Azure.Storage.Blobs" Version="12.29.1" />
   </ItemGroup>
 

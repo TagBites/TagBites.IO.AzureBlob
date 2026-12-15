@@ -19,7 +19,7 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
     public string Kind => "azureblob";
     public string Name => _containerClient.Name;
 
-    FileSystemOperationsFeatures IFileSystemFeatureSupport.Features => FileSystemOperationsFeatures.ConcurrentWriteOperations;
+    FileSystemOperationsFeatures IFileSystemFeatureSupport.Features => FileSystemOperationsFeatures.ConcurrentWriteOperations | FileSystemOperationsFeatures.RootedPaths;
 
     public AzureBlobFileSystemOperations(string connectionString, string containerName)
     {
