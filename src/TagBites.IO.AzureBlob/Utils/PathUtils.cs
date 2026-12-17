@@ -1,6 +1,6 @@
 namespace TagBites.IO.AzureBlob.Utils;
 
-internal class PathUtils
+internal static class PathUtils
 {
     public static string ToBlobName(string fullName, char directorySeparator) => fullName.TrimStart(directorySeparator);
     public static string CombineFullName(string parentFullName, string childName, char directorySeparator) => parentFullName.TrimEnd(directorySeparator) + directorySeparator + childName;

@@ -10,11 +10,10 @@ namespace TagBites.IO.AzureBlob;
 internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, IFileSystemFeatureSupport
 {
     private const string DirectoryMarkerName = ".tagbites-directory";
+    private const char DirectorySeparator = '/';
+    private const string DirectorySeparatorString = "/";
 
     private readonly BlobContainerClient _containerClient;
-
-    public char DirectorySeparator => '/';
-    public string DirectorySeparatorString => "/";
 
     public string Kind => "azureblob";
     public string Name => _containerClient.Name;
@@ -29,6 +28,7 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
         _containerClient = new BlobContainerClient(connectionString, containerName);
     }
 
+
     public async Task<IFileSystemStructureLinkInfo?> GetLinkInfoAsync(string fullName)
     {
         if (PathUtils.ToBlobName(fullName, DirectorySeparator).Length == 0)
@@ -40,24 +40,8 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
         }
         catch (RequestFailedException e) when (e.Status == (int)HttpStatusCode.NotFound)
         {
-            if (Path.HasExtension(fullName))
-                return null;
-
-            var directoryFullName = PathUtils.GetCorrectDirectoryFullName(fullName, DirectorySeparator);
-            try
-            {
-                var markerClient = _containerClient.GetBlobClient(directoryFullName + DirectoryMarkerName);
-                var response = await markerClient.GetPropertiesAsync();
-                return new DirectoryInfo(fullName, response.Value);
-            }
-            catch (RequestFailedException ex) when (ex.Status == (int)HttpStatusCode.NotFound)
-            {
-                // Intermediate ancestors never get their own marker blob, only the leaf does - treat the directory as existing if anything shares its prefix.
-                await foreach (var _ in _containerClient.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix: directoryFullName, cancellationToken: default))
-                    return new DirectoryInfo(fullName);
-
-                return null;
-            }
+            return await GetMarkerInfoAsync(fullName)
+                ?? await GetUnmarkedDirectoryInfoAsync(fullName);
         }
     }
     private async Task<IFileSystemStructureLinkInfo> GetLinkInfoCoreAsync(string fullName)
@@ -66,6 +50,32 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
         var blobClient = _containerClient.GetBlobClient(blobName);
         var response = await blobClient.GetPropertiesAsync();
         return new FileInfo(fullName, response.Value);
+    }
+    private async Task<DirectoryInfo?> GetMarkerInfoAsync(string fullName)
+    {
+        var markerName = PathUtils.GetCorrectDirectoryFullName(fullName, DirectorySeparator) + DirectoryMarkerName;
+        try
+        {
+            var response = await _containerClient.GetBlobClient(markerName).GetPropertiesAsync();
+            return new DirectoryInfo(fullName, response.Value);
+        }
+        catch (RequestFailedException e) when (e.Status == (int)HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+    private async Task<DirectoryInfo?> GetUnmarkedDirectoryInfoAsync(string fullName)
+    {
+        var directoryFullName = PathUtils.GetCorrectDirectoryFullName(fullName, DirectorySeparator);
+        try
+        {
+            // Intermediate ancestors never get their own marker blob, only the leaf does - treat the directory as existing if anything shares its prefix.
+            await foreach (var _ in _containerClient.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix: directoryFullName, cancellationToken: default))
+                return new DirectoryInfo(fullName);
+        }
+        catch (RequestFailedException e) when (e.Status == (int)HttpStatusCode.Forbidden) { /* ignored */ }
+
+        return null;
     }
 
     public async Task ReadFileAsync(FileLink file, Stream stream)
@@ -182,22 +192,31 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
 
         if (options.Recursive)
         {
+            var directories = new Dictionary<string, DirectoryInfo>();
+
             await foreach (var blobItem in _containerClient.GetBlobsAsync(BlobTraits.None, BlobStates.None, directoryFullName, CancellationToken.None))
             {
                 if (blobItem.Name == directoryFullName + DirectoryMarkerName)
                     continue; // this directory's own marker, not a child
 
+                for (var index = directoryFullName.Length; (index = blobItem.Name.IndexOf(DirectorySeparator, index)) >= 0; index++)
+                {
+                    var directoryName = blobItem.Name[..(index + 1)];
+                    if (!directories.ContainsKey(directoryName))
+                        directories.Add(directoryName, new DirectoryInfo(GetFullName(directoryName)));
+                }
+
                 if (blobItem.Name.EndsWith(DirectoryMarkerName, StringComparison.Ordinal))
                 {
-                    if (options.SearchForDirectories)
-                    {
-                        var childDirectoryName = blobItem.Name[..^DirectoryMarkerName.Length];
-                        result.Add(new DirectoryInfo(PathUtils.CombineFullName(directory.FullName, childDirectoryName[directoryFullName.Length..], DirectorySeparator), blobItem));
-                    }
+                    var directoryName = blobItem.Name[..^DirectoryMarkerName.Length];
+                    directories[directoryName] = new DirectoryInfo(GetFullName(directoryName), blobItem);
                 }
                 else if (options.SearchForFiles)
-                    result.Add(new FileInfo(PathUtils.CombineFullName(directory.FullName, blobItem.Name[directoryFullName.Length..], DirectorySeparator), blobItem));
+                    result.Add(new FileInfo(GetFullName(blobItem.Name), blobItem));
             }
+
+            if (options.SearchForDirectories)
+                result.AddRange(directories.Values);
         }
         else
         {
@@ -207,20 +226,21 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
                 {
                     if (options.SearchForDirectories)
                     {
-                        var info = await GetLinkInfoAsync(PathUtils.CombineFullName(directory.FullName, item.Prefix[directoryFullName.Length..], DirectorySeparator));
-                        if (info != null)
-                            result.Add(info);
+                        var fullName = GetFullName(item.Prefix);
+                        result.Add(await GetMarkerInfoAsync(fullName) ?? new DirectoryInfo(fullName));
                     }
                 }
                 else if (item.IsBlob && item.Blob.Name != directoryFullName + DirectoryMarkerName)
                 {
                     if (options.SearchForFiles)
-                        result.Add(new FileInfo(PathUtils.CombineFullName(directory.FullName, item.Blob.Name[directoryFullName.Length..], DirectorySeparator), item.Blob));
+                        result.Add(new FileInfo(GetFullName(item.Blob.Name), item.Blob));
                 }
             }
         }
 
         return result;
+
+        string GetFullName(string blobName) => PathUtils.CombineFullName(directory.FullName, blobName[directoryFullName.Length..], DirectorySeparator);
     }
 
     public async Task<IFileSystemStructureLinkInfo> UpdateMetadataAsync(FileSystemStructureLink link, IFileSystemLinkMetadata metadata)
