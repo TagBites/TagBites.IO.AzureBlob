@@ -111,12 +111,23 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
         if (!overwrite && await destinationClient.ExistsAsync())
             throw new IOException($"Unable to move a new file. File already exists: {destination.FullName}");
 
-        var operation = await destinationClient.StartCopyFromUriAsync(sourceClient.Uri);
-        await operation.WaitForCompletionAsync();
+        var properties = await CopyBlobAsync(sourceClient, destinationClient);
         await sourceClient.DeleteIfExistsAsync();
 
-        var response = await destinationClient.GetPropertiesAsync();
-        return new FileInfo(destination.FullName, response.Value);
+        return new FileInfo(destination.FullName, properties);
+    }
+    private static async Task<BlobProperties> CopyBlobAsync(BlobClient source, BlobClient destination)
+    {
+        var operation = await destination.StartCopyFromUriAsync(source.Uri);
+        await operation.WaitForCompletionAsync();
+
+        var properties = (await destination.GetPropertiesAsync()).Value;
+        if (properties.CopyId != operation.Id)
+            throw new IOException($"Unable to copy '{source.Name}' to '{destination.Name}'. The destination was overwritten in the meantime.");
+        if (properties.CopyStatus != CopyStatus.Success)
+            throw new IOException($"Unable to copy '{source.Name}' to '{destination.Name}'. Copy status: {properties.CopyStatus}. {properties.CopyStatusDescription}".TrimEnd());
+
+        return properties;
     }
     public async Task DeleteFileAsync(FileLink file)
     {
@@ -146,8 +157,7 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
             var sourceClient = _containerClient.GetBlobClient(blobItem.Name);
             var destinationClient = _containerClient.GetBlobClient(destinationKey);
 
-            var operation = await destinationClient.StartCopyFromUriAsync(sourceClient.Uri);
-            await operation.WaitForCompletionAsync();
+            await CopyBlobAsync(sourceClient, destinationClient);
             await sourceClient.DeleteIfExistsAsync();
         }
 
