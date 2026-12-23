@@ -27,6 +27,7 @@ internal class AzureBlobFileSystemOperations : IFileSystemAsyncWriteOperations, 
 
         _containerClient = new BlobContainerClient(connectionString, containerName);
     }
+    public AzureBlobFileSystemOperations(BlobContainerClient client) => _containerClient = client ?? throw new ArgumentNullException(nameof(client));
 
 
     public async Task<IFileSystemStructureLinkInfo?> GetLinkInfoAsync(string fullName)

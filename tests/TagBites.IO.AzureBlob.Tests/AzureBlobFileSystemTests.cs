@@ -1,3 +1,4 @@
+using Azure.Storage.Blobs;
 using Xunit;
 
 namespace TagBites.IO.AzureBlob.Tests;
@@ -30,5 +31,20 @@ public class AzureBlobFileSystemTests
     public void Create_NullContainerName_Throws()
     {
         Assert.Throws<ArgumentNullException>(() => AzureBlobFileSystem.Create(ConnectionString, null!));
+    }
+
+    [Fact]
+    public void Create_Client_NameIsContainerName()
+    {
+        var fileSystem = AzureBlobFileSystem.Create(new BlobContainerClient(ConnectionString, "my-container"));
+
+        Assert.Equal("azureblob", fileSystem.Kind);
+        Assert.Equal("my-container", fileSystem.Name);
+    }
+
+    [Fact]
+    public void Create_NullClient_Throws()
+    {
+        Assert.Equal("client", Assert.Throws<ArgumentNullException>(() => AzureBlobFileSystem.Create(null!)).ParamName);
     }
 }
